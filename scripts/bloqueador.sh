@@ -28,8 +28,7 @@ leer_config
 AG_DIR=/opt/AdGuardHome
 AG_DATOS=/var/lib/adguardhome
 
-adguard_instalado() { [[ -x "$(r "$AG_DIR/AdGuardHome")" ]]; }
-pihole_instalado()  { [[ -x "$(r /usr/local/bin/pihole)" || -f "$(r /etc/pihole/pihole.toml)" ]]; }
+PIHOLE_LISTA="https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"
 
 pedir_contrasena() {
     # Devuelve una contraseña escrita por el usuario o una aleatoria si no hay terminal.
@@ -62,7 +61,7 @@ comprobar_puerto_53_libre() {
 
 abrir_firewall_dns() {
     command -v ufw >/dev/null 2>&1 || return 0
-    ufw status 2>/dev/null | grep -q '^Status: active' || return 0
+    ufw_activo || return 0
     if [[ -n "${LAN_SUBRED:-}" ]]; then
         ejecutar ufw allow from "$LAN_SUBRED" to any port 53 comment 'DNS desde la red local'
     fi
@@ -90,8 +89,8 @@ instalar_adguard() {
     fi
     ejecutar env DEBIAN_FRONTEND=noninteractive apt-get install -y -q apache2-utils >/dev/null
 
-    tmp="$(mktemp -d)"
-    trap 'rm -rf "$tmp"' RETURN
+    crear_dir_tmp
+    tmp="$DIR_TMP"
     descargar_verificado \
         "https://github.com/AdguardTeam/AdGuardHome/releases/download/${ADGUARD_VERSION}/AdGuardHome_linux_${arq}.tar.gz" \
         "$tmp/adguard.tar.gz" "$suma"
@@ -140,10 +139,12 @@ instalar_adguard() {
     ejecutar rm -f "$(r /etc/systemd/system/AdGuardHome.service)"
     ejecutar systemctl daemon-reload
     ejecutar systemctl enable adguardhome.service
-    ejecutar systemctl restart adguardhome.service
+    # Aunque no arranque hay que seguir: la contraseña recién creada solo se muestra al final.
+    ejecutar systemctl restart adguardhome.service \
+        || aviso "AdGuard Home no ha arrancado. Revisa: sudo journalctl -u adguardhome"
     guardar_config BLOQUEADOR adguard
-    abrir_firewall_dns
-    esperar_y_probar
+    abrir_firewall_dns || aviso "No se pudo abrir el DNS en el cortafuegos."
+    esperar_y_probar adguardhome
     datos_de_acceso "AdGuard Home" "admin"
 }
 
@@ -154,8 +155,8 @@ instalar_pihole() {
     if ! pihole_instalado; then
         comprobar_puerto_53_libre
     fi
-    tmp="$(mktemp -d)"
-    trap 'rm -rf "$tmp"' RETURN
+    crear_dir_tmp
+    tmp="$DIR_TMP"
     descargar_verificado \
         "https://raw.githubusercontent.com/pi-hole/pi-hole/${PIHOLE_VERSION}/automated%20install/basic-install.sh" \
         "$tmp/basic-install.sh" "$PIHOLE_INSTALLER_SHA256"
@@ -173,36 +174,63 @@ instalar_pihole() {
         morir "El instalador de Pi-hole ha fallado (mira los mensajes de arriba). No queda nada a medias de este script."
     fi
 
-    pass="$(pedir_contrasena)"
-    if [[ "$SIMULAR" == "1" ]]; then
-        printf '  [simulado] pihole setpassword\n'
+    # Se respeta la contraseña que ya hubiera, pero el panel nunca se queda sin ninguna.
+    if [[ "$creado" == "1" || -z "$(pihole-FTL --config webserver.api.pwhash 2>/dev/null)" ]]; then
+        pass="$(pedir_contrasena)"
+        if [[ "$SIMULAR" == "1" ]]; then
+            printf '  [simulado] pihole setpassword\n'
+        else
+            pihole setpassword "$pass" >/dev/null || morir "No se pudo poner la contraseña del panel de Pi-hole."
+        fi
+        GUARDAR_PASS="$pass"
     else
-        pihole setpassword "$pass" >/dev/null || morir "No se pudo poner la contraseña del panel de Pi-hole."
+        info "Pi-hole ya estaba configurado: conservo su contraseña."
     fi
-    GUARDAR_PASS="$pass"
     guardar_config BLOQUEADOR pihole
-    abrir_firewall_dns
-    esperar_y_probar
+    anadir_lista_pihole || aviso "No se pudo añadir la lista de bloqueo. Añádela en el panel (Lists): $PIHOLE_LISTA"
+    abrir_firewall_dns || aviso "No se pudo abrir el DNS en el cortafuegos."
+    esperar_y_probar pihole-FTL
     datos_de_acceso "Pi-hole" ""
 }
 
+# Como creamos pihole.toml antes de instalar, el instalador oficial cree que es una actualización
+# y no añade ninguna lista: Pi-hole quedaría funcionando, pero sin bloquear nada.
+# Solo actúa si no hay ninguna, así que también arregla las instalaciones que quedaron así.
+anadir_lista_pihole() {
+    if [[ "$SIMULAR" == "1" ]]; then
+        printf '  [simulado] añadir la lista de bloqueo %s\n' "$PIHOLE_LISTA"
+        return 0
+    fi
+    local db n
+    db="$(r /etc/pihole/gravity.db)"
+    n="$(pihole-FTL sqlite3 -ni "$db" 'SELECT COUNT(*) FROM adlist;' 2>/dev/null)" || return 1
+    [[ "$n" == "0" ]] || return 0
+    info "Añadiendo la lista de bloqueo de StevenBlack (la que Pi-hole trae por defecto)"
+    "$(r /opt/pihole/gravity.sh)" --addadlist "$PIHOLE_LISTA" >/dev/null || return 1
+    pihole -g >/dev/null || return 1
+    ok "Lista de bloqueo añadida"
+}
+
+# Espera a que responda y lo prueba. Nunca corta la instalación: si falla, lo avisa
+# y se sigue hasta mostrar los datos de acceso.
 esperar_y_probar() {
     [[ "$SIMULAR" == "1" ]] && return 0
+    local _
     for _ in $(seq 1 30); do
-        dig +time=1 +tries=1 @127.0.0.1 example.com A >/dev/null 2>&1 && break
+        [[ -n "$(resolver_local example.com)" ]] && break
         sleep 1
     done
-    probar
+    probar "$1" || aviso "El bloqueador está instalado, pero la prueba ha fallado. Repítela en un rato: sudo bash scripts/bloqueador.sh probar"
 }
 
 # Comprueba que el bloqueador responde, bloquea un dominio de anuncios y no bloquea uno normal.
 probar() {
     titulo "Prueba del bloqueador"
-    local bueno malo
-    bueno="$(dig +short +time=2 +tries=1 @127.0.0.1 example.com A | head -1)"
-    malo="$(dig +short +time=2 +tries=1 @127.0.0.1 doubleclick.net A | head -1)"
+    local bueno malo servicio="${1:-adguardhome}"
+    bueno="$(resolver_local example.com)"
+    malo="$(resolver_local doubleclick.net)"
     if [[ -z "$bueno" || "$bueno" == "0.0.0.0" ]]; then
-        error "No resuelve dominios normales (example.com). Revisa: journalctl -u ${BLOQUEADOR_SERVICIO:-adguardhome}"
+        error "No resuelve dominios normales (example.com). Revisa: sudo journalctl -u $servicio"
         return 1
     fi
     ok "Resuelve dominios normales (example.com -> $bueno)"
@@ -267,6 +295,6 @@ case "$ACCION" in
             *) morir "Indica cuál: sudo bash scripts/bloqueador.sh instalar adguard|pihole" ;;
         esac ;;
     desinstalar) desinstalar ;;
-    probar) probar ;;
+    probar) if [[ "$BLOQUEADOR" == "pihole" ]]; then probar pihole-FTL; else probar adguardhome; fi ;;
     *) sed -n '2,10p' "$0"; exit 1 ;;
 esac

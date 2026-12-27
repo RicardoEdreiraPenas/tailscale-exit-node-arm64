@@ -5,7 +5,8 @@
 #   sudo bash scripts/install.sh [opciones]
 #
 # Opciones:
-#   --bloqueador=adguard|pihole|ninguno   bloqueador de anuncios por DNS (por defecto se pregunta)
+#   --bloqueador=adguard|pihole|ninguno   bloqueador de anuncios por DNS (por defecto se pregunta;
+#                                         si ya hay uno instalado, se conserva)
 #   --con-picoclaw                        instala también el asistente de Telegram (opcional)
 #   --sin-firewall                        no configura el cortafuegos (no recomendado)
 #   --simular                             muestra lo que haría sin cambiar nada
@@ -24,7 +25,7 @@ for arg in "$@"; do
         --sin-firewall) CON_FIREWALL=0 ;;
         --simular)      SIMULAR=1 ;;
         -s|--si)        NO_INTERACTIVO=1 ;;
-        -h|--help)      sed -n '2,15p' "$0"; exit 0 ;;
+        -h|--help)      sed -n '2,13p' "$0"; exit 0 ;;
         *) morir "Opción desconocida: $arg (usa --help)" ;;
     esac
 done
@@ -84,18 +85,21 @@ EOF
 
 instalar_tailscale() {
     titulo "Tailscale desde su repositorio oficial firmado"
-    local llavero tmp huella
+    local llavero tmp huellas
     llavero="/usr/share/keyrings/tailscale-archive-keyring.gpg"
     tmp="$(mktemp)"
     if [[ "$SIMULAR" != "1" ]]; then
         curl --fail --silent --show-error --proto '=https' --tlsv1.2 -o "$tmp" \
             "https://pkgs.tailscale.com/stable/${DISTRO_TS}/${CODENAME}.noarmor.gpg" \
             || morir "No se pudo descargar la clave de Tailscale."
-        huella="$(gpg --show-keys --with-colons "$tmp" 2>/dev/null | awk -F: '$1=="fpr" {print $10; exit}')"
-        [[ "$huella" == "$TAILSCALE_GPG_FINGERPRINT" ]] \
-            || { rm -f "$tmp"; morir "La clave de Tailscale no tiene la huella esperada ($huella). No continúo."; }
+        # Huellas de TODAS las claves principales del fichero: apt confiaría en cualquiera de ellas,
+        # así que solo se acepta si contiene la esperada y ninguna más.
+        huellas="$(gpg --show-keys --with-colons "$tmp" 2>/dev/null \
+            | awk -F: '$1=="pub" {p=1} $1=="sub" {p=0} $1=="fpr" && p {print $10; p=0}' | paste -sd' ')"
+        [[ "$huellas" == "$TAILSCALE_GPG_FINGERPRINT" ]] \
+            || { rm -f "$tmp"; morir "La clave de Tailscale no tiene la huella esperada (${huellas:-ninguna}). No continúo."; }
         install -m 0644 "$tmp" "$(r "$llavero")"
-        ok "Clave de Tailscale verificada ($huella)"
+        ok "Clave de Tailscale verificada ($huellas)"
     fi
     rm -f "$tmp"
     escribir_fichero /etc/apt/sources.list.d/tailscale.list 0644 <<EOF
@@ -126,9 +130,11 @@ APT::Periodic::Unattended-Upgrade "1";
 APT::Periodic::AutocleanInterval "7";
 EOF
     escribir_fichero /etc/apt/apt.conf.d/52exitnode-tailscale 0644 <<'EOF'
-// Incluye Tailscale en las actualizaciones automáticas, además de las de seguridad del sistema.
+// Incluye Tailscale y los paquetes de Raspberry Pi (kernel y firmware) en las actualizaciones
+// automáticas, además de las de seguridad de Debian. El kernel nuevo se usa al reiniciar.
 Unattended-Upgrade::Origins-Pattern {
     "site=pkgs.tailscale.com";
+    "origin=Raspberry Pi Foundation,codename=${distro_codename}";
 };
 EOF
     ok "Sistema y Tailscale se actualizan solos cada día (unattended-upgrades)"
@@ -155,33 +161,31 @@ configurar_firewall() {
     ejecutar ufw allow from "$LAN_SUBRED" to any port 22 proto tcp comment 'SSH desde la red local'
     ejecutar ufw allow from fe80::/10 to any port 22 proto tcp comment 'SSH desde la red local (IPv6)'
     # Y siempre desde el equipo desde el que estás conectado ahora, esté en la subred que esté.
-    local cliente="${SSH_CONNECTION:-}"
+    local cliente
+    cliente="$(conexion_ssh)"
     cliente="${cliente%% *}"
-    if [[ -n "${SSH_CONNECTION:-}" && "$cliente" =~ ^[0-9a-fA-F:.]+$ ]]; then
-        cliente="${cliente%%%*}"
+    cliente="${cliente%%%*}"
+    if [[ "$cliente" =~ ^[0-9a-fA-F:.]+$ ]]; then
         ejecutar ufw allow from "$cliente" to any port 22 proto tcp comment 'SSH desde el equipo de la instalación'
     fi
-    armar_vuelta_atras
+    # Si al activar el cortafuegos te quedas sin SSH, se desactiva solo a los 10 minutos.
+    local vuelta_atras=0
+    if programar_vuelta_atras exitnode-ufw-vuelta-atras /usr/sbin/ufw --force disable; then
+        vuelta_atras=1
+    fi
     ejecutar ufw --force enable
     ok "Cortafuegos activo: entrada cerrada salvo SSH desde $LAN_SUBRED, ${cliente:-tu equipo} y la red de Tailscale"
-    confirmar_acceso_ssh
-}
-
-# Si al activar el cortafuegos te quedas sin SSH, lo desactiva solo a los 10 minutos.
-armar_vuelta_atras() {
-    [[ -n "${SSH_CONNECTION:-}" && -t 0 && "$NO_INTERACTIVO" != "1" ]] || return 0
-    ejecutar systemd-run --quiet --unit=exitnode-ufw-vuelta-atras --on-active=10min /usr/sbin/ufw --force disable \
-        || aviso "No se pudo programar la vuelta atrás del cortafuegos."
-    VUELTA_ATRAS=1
+    if [[ "$vuelta_atras" == "1" ]]; then
+        confirmar_acceso_ssh
+    fi
 }
 
 confirmar_acceso_ssh() {
-    [[ "${VUELTA_ATRAS:-0}" == "1" ]] || return 0
     printf '\n  %s\n  %s\n\n' \
         "Comprobación de seguridad: abre OTRA terminal y conéctate por SSH a la placa." \
         "Si no pudieras entrar, no hagas nada: el cortafuegos se desactivará solo en 10 minutos."
     if confirmar "¿Has podido entrar por SSH desde otra terminal?" n; then
-        ejecutar systemctl stop exitnode-ufw-vuelta-atras.timer 2>/dev/null || true
+        cancelar_vuelta_atras exitnode-ufw-vuelta-atras
         ok "Cortafuegos confirmado"
     else
         aviso "El cortafuegos se desactivará en 10 minutos. Revisa la regla de SSH y vuelve a ejecutar el instalador."
@@ -255,7 +259,22 @@ resumen_final() {
 EOF
 }
 
+# Si ya hay un bloqueador, se conserva: reinstalar no debe dejarlo sin DNS, sin alertas ni sin
+# actualizaciones. Se decide antes de cambiar nada.
+decidir_bloqueador() {
+    local actual
+    actual="$(bloqueador_instalado)"
+    [[ "$actual" != "ninguno" && "$BLOQUEADOR_ELEGIDO" != "$actual" ]] || return 0
+    case "$BLOQUEADOR_ELEGIDO" in
+        "") info "Ya tienes $actual instalado: lo conservo." ;;
+        ninguno) aviso "$actual está instalado y se conserva. Para quitarlo: sudo bash scripts/bloqueador.sh desinstalar" ;;
+        *) morir "Ya tienes $actual. Para cambiar a $BLOQUEADOR_ELEGIDO, quítalo antes: sudo bash scripts/bloqueador.sh desinstalar" ;;
+    esac
+    BLOQUEADOR_ELEGIDO="$actual"
+}
+
 comprobaciones_previas
+decidir_bloqueador
 instalar_dependencias
 migrar_instalacion_antigua
 configurar_reenvio
@@ -276,10 +295,14 @@ guardar_config LAN_SUBRED "${LAN_SUBRED:-}"
 
 configurar_firewall
 if [[ "$BLOQUEADOR_ELEGIDO" != "ninguno" ]]; then
-    bash "$DIR_REPO/scripts/bloqueador.sh" instalar "$BLOQUEADOR_ELEGIDO"
+    # Un problema con el bloqueador no debe dejar a medias el resto de la instalación.
+    bash "$DIR_REPO/scripts/bloqueador.sh" instalar "$BLOQUEADOR_ELEGIDO" || BLOQUEADOR_FALLA=1
 fi
 instalar_alertas
 if [[ "$CON_PICOCLAW" == "1" ]]; then
     bash "$DIR_REPO/scripts/picoclaw.sh" instalar
 fi
 resumen_final
+if [[ "${BLOQUEADOR_FALLA:-0}" == "1" ]]; then
+    morir "El exit node está instalado, pero el bloqueador ha fallado (mira los mensajes de arriba). Repite: sudo bash scripts/bloqueador.sh instalar $BLOQUEADOR_ELEGIDO"
+fi

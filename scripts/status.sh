@@ -52,7 +52,7 @@ fi
 
 titulo "Rendimiento"
 if [[ -n "${WAN_IF:-}" ]] && command -v ethtool >/dev/null 2>&1; then
-    if ethtool -k "$WAN_IF" 2>/dev/null | grep -q '^rx-udp-gro-forwarding: on'; then
+    if grep -q '^rx-udp-gro-forwarding: on' <<<"$(ethtool -k "$WAN_IF" 2>/dev/null)"; then
         ok "UDP GRO forwarding activo en $WAN_IF"
     else
         aviso "UDP GRO forwarding no activo en $WAN_IF (necesita kernel 6.2+; el exit node funciona igual, algo más lento)"
@@ -66,13 +66,14 @@ fi
 
 titulo "Seguridad"
 if es_root; then
-    if ufw status 2>/dev/null | grep -q '^Status: active'; then ok "Cortafuegos activo"; else mal "Cortafuegos desactivado"; fi
+    if ufw_activo; then ok "Cortafuegos activo"; else mal "Cortafuegos desactivado"; fi
     PA="$(sshd -T 2>/dev/null | awk '/^passwordauthentication/ {print $2}')"
     if [[ "$PA" == "no" ]]; then ok "SSH solo con clave"; else aviso "SSH acepta contraseñas: sudo bash scripts/endurecer_ssh.sh"; fi
 else
     info "Ejecuta con sudo para ver cortafuegos y SSH"
 fi
 if systemctl is-enabled --quiet unattended-upgrades 2>/dev/null; then ok "Actualizaciones automáticas activas"; else aviso "Actualizaciones automáticas desactivadas"; fi
+if [[ -f "$(r /run/reboot-required)" ]]; then aviso "Hay actualizaciones que se aplican al reiniciar: sudo reboot"; else ok "Sin reinicios pendientes"; fi
 
 titulo "Bloqueador de anuncios"
 case "$BLOQUEADOR" in
@@ -80,8 +81,8 @@ case "$BLOQUEADOR" in
         SVC=adguardhome; [[ "$BLOQUEADOR" == pihole ]] && SVC=pihole-FTL
         if servicio_activo "$SVC"; then
             ok "$BLOQUEADOR activo"
-            R1="$(dig +short +time=2 +tries=1 @127.0.0.1 example.com A 2>/dev/null | head -1)"
-            R2="$(dig +short +time=2 +tries=1 @127.0.0.1 doubleclick.net A 2>/dev/null | head -1)"
+            R1="$(resolver_local example.com)"
+            R2="$(resolver_local doubleclick.net)"
             if [[ -n "$R1" && "$R1" != "0.0.0.0" ]]; then ok "Resuelve dominios normales"; else mal "No resuelve dominios normales"; fi
             if [[ -z "$R2" || "$R2" == "0.0.0.0" ]]; then ok "Bloquea dominios de anuncios"; else aviso "No ha bloqueado doubleclick.net"; fi
         else

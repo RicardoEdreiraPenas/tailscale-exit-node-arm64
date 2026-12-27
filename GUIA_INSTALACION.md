@@ -57,13 +57,14 @@ El instalador:
 - Instala Tailscale desde su repositorio oficial, comprobando la huella de la clave de firma.
 - Activa UDP GRO forwarding en la interfaz de salida, que es lo que recomienda Tailscale
   para que un exit node en Linux use menos CPU y vaya más rápido.
-- Activa las actualizaciones de seguridad automáticas, incluidas las de Tailscale.
+- Activa las actualizaciones de seguridad automáticas, incluidas las de Tailscale y las del kernel
+  de Raspberry Pi (que se aplica al reiniciar).
 - Configura el cortafuegos: cierra todo lo que entra, salvo SSH desde tu red local y desde el
   equipo con el que haces la instalación, el tráfico de Tailscale y el puerto de conexiones
   directas de Tailscale (41641/udp). Si te conectas por SSH, te pide que compruebes desde otra
   terminal que sigues pudiendo entrar; si no contestas, el cortafuegos se desactiva solo a los
   10 minutos.
-- Si lo pides, instala el bloqueador de anuncios con la descarga verificada.
+- Si lo pides, instala el bloqueador de anuncios con la descarga verificada. Si ya tienes uno, lo conserva.
 - Detecta restos de versiones anteriores del proyecto y los desactiva.
 
 ### Activar el exit node
@@ -95,7 +96,8 @@ Todo debe salir en verde. Si algo falla, el propio panel indica el comando para 
    ```bash
    sudo bash scripts/endurecer_ssh.sh
    ```
-   Comprueba que tu clave funciona antes de tocar nada, para que no te quedes fuera.
+   Mira que tengas una clave autorizada y te pide que entres desde otra terminal. Si no lo
+   confirmas, el cambio se deshace solo a los 10 minutos, para que no te quedes fuera.
 
 2. **Caducidad de la clave de la máquina.** Por defecto, Tailscale pide volver a iniciar sesión
    en cada máquina cada 180 días. Es más seguro dejarlo así: te llegará un correo antes. Si
@@ -138,8 +140,13 @@ sudo bash scripts/alertas.sh --configurar
 
 Te pide el token del bot (de @BotFather) y tu ID numérico (de @userinfobot), envía un mensaje de
 prueba y activa una comprobación cada 5 minutos. Avisa si se cae Tailscale o el bloqueador, si se
-llena el disco, si sube la temperatura o si hubo un corte de internet. El token queda en
+llena el disco, si sube la temperatura, si hay un reinicio pendiente o si hubo un corte de internet
+o un apagón (estos dos, al volver). El token queda en
 `/etc/exitnode/alertas.env`, legible solo por root.
+
+Una placa apagada no puede avisar. Si quieres enterarte en el momento, crea un "check" gratuito en
+https://healthchecks.io (periodo 5 minutos, margen 10) y pega su dirección cuando el script te la
+pida: ese servicio te avisará si la placa deja de dar señales.
 
 ---
 
@@ -254,4 +261,4 @@ Si el error vuelve, la tarjeta está fallando: graba una nueva.
 - **IP dinámica:** Tailscale renegocia la conexión sola cuando tu operador cambia tu IP. No hace
   falta abrir puertos ni configurar DDNS.
 - **Cortes de luz:** al volver la corriente, la placa arranca y systemd levanta todos los servicios.
-  Si tienes las alertas activas, te llega un aviso del corte de internet cuando vuelve la conexión.
+  Si tienes las alertas activas, te llega un aviso al volver, con la hora de la última comprobación.

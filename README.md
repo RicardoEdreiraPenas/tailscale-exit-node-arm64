@@ -106,9 +106,10 @@ Todos se ejecutan con `sudo bash scripts/<nombre>`.
 | `status.sh` | 📋 Panel de estado: Tailscale, exit node, cortafuegos, SSH, bloqueador, temperatura, memoria y disco |
 | `bloqueador.sh instalar adguard\|pihole` | 🛡️ Bloqueo de anuncios por DNS (uno de los dos) |
 | `endurecer_ssh.sh` | 🔐 SSH solo con clave, comprobando antes que la tuya funciona |
-| `alertas.sh --configurar` | 📬 Avisos por Telegram si algo se cae |
+| `alertas.sh --configurar` | 📬 Avisos por Telegram si algo se cae, y aviso externo opcional si se apaga la placa |
 | `picoclaw.sh instalar` | 🤖 Asistente de estado por Telegram, sin acceso a la shell ([guía](GUIA_PICOCLAW_IA.md)) |
 | `update.sh` | 🔄 Aplica al momento las versiones fijadas en `versiones.conf` |
+| `comprobar_versiones.sh` | 🆕 Dice si hay versiones nuevas de lo fijado en `versiones.conf` (GitHub Actions lo pasa cada semana) |
 | `uninstall.sh` | 🗑️ Deshace la instalación |
 
 > Con `--simular`, `install.sh` (y los scripts que lanza) muestran lo que harían sin cambiar nada. Útil antes de reinstalar.
@@ -172,7 +173,7 @@ Al recuperarse la corriente, la Raspberry Pi arranca y los servicios se inician 
 - 🧱 **Cortafuegos:** desde la red de casa solo se llega a SSH (y al DNS si hay bloqueador). Desde Tailscale se llega a todo: quién entra a tu red de Tailscale lo controlas en su panel.
 - 👤 **Servicios aislados:** AdGuard, PicoClaw y las alertas corren con su propio usuario sin privilegios y restricciones de systemd. Tailscale y las tareas de mantenimiento corren como root, porque lo necesitan.
 - 🤖 **PicoClaw sin shell:** no puede ejecutar comandos ni salir de su carpeta; responde con un informe de estado y solo a tu ID de Telegram (tiene una vulnerabilidad de inyección de comandos sin parche).
-- 🔄 **Parches automáticos** del sistema y de Tailscale cada día.
+- 🔄 **Parches automáticos** del sistema, del kernel y de Tailscale cada día, con aviso si hace falta reiniciar.
 
 Detalles y modelo de amenazas en [SECURITY.md](SECURITY.md).
 

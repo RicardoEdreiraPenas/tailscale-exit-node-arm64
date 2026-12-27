@@ -2,3 +2,11 @@
 printf 'gpg %s\n' "$*" >> "${REGISTRO:?}"
 echo "pub:-:255:22:458CA832957F5868:1600000000:::-:::scESC::::::23::0:"
 echo "fpr:::::::::${FALSA_HUELLA:-2596A99EAAB33821893C0A79458CA832957F5868}:"
+# La clave real tiene una subclave de cifrado, con su propia huella.
+echo "sub:-:4096:1:AAAAAAAAAAAAAAAA:1600000000::::::e::::::23:"
+echo "fpr:::::::::1111111111111111111111111111111111111111:"
+if [[ -n "${SEGUNDA_HUELLA:-}" ]]; then
+  echo "pub:-:255:22:BBBBBBBBBBBBBBBB:1600000000:::-:::scESC::::::23::0:"
+  echo "fpr:::::::::${SEGUNDA_HUELLA}:"
+fi
+exit 0

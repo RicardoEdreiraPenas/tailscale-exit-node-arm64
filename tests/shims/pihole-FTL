@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+printf 'pihole-FTL %s\n' "$*" >> "${REGISTRO:?}"
+case "$*" in
+  *"FROM adlist"*) echo "${FALSAS_LISTAS:-0}" ;;
+  *pwhash*) echo "${FALSO_PWHASH:-}" ;;
+esac
