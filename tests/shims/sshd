@@ -1,1 +1,4 @@
-_registro
+#!/usr/bin/env bash
+printf 'sshd %s\n' "$*" >> "${REGISTRO:?}"
+[[ "${1:-}" == "-T" ]] && echo "passwordauthentication ${FALSO_SSH_CONTRASENAS:-no}"
+exit 0

@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# FALSO_DNS=roto: como dig cuando nadie contesta (escribe el error en la salida normal).
+printf 'dig %s\n' "$*" >> "${REGISTRO:?}"
+if [[ "${FALSO_DNS:-}" == "roto" ]]; then
+  echo ";; communications error to 127.0.0.1#53: timed out"
+  exit 9
+fi
+[[ "$*" == *doubleclick* ]] && echo 0.0.0.0 || echo 93.184.215.14

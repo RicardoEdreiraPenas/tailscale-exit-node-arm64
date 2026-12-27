@@ -1,5 +1,5 @@
 # Configuración inicial de AdGuard Home generada por scripts/bloqueador.sh.
-# Parte de la que crea AdGuard v0.107.79 en su asistente, con estos cambios:
+# Parte de la que crea AdGuard v0.107.79 en su asistente (v1.0.3 la acepta y la actualiza), con estos cambios:
 #  - panel web en el puerto 8080 (el cortafuegos solo lo abre por Tailscale)
 #  - DNS en el puerto 53 por IPv4 para la red local y Tailscale (el cortafuegos limita quién
 #    llega). No se escucha en IPv6: si IPv6 está desactivado, AdGuard no arrancaría

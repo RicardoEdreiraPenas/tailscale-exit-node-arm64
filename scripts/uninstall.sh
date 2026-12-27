@@ -20,12 +20,21 @@ ejecutar rm -rf "$(r /usr/local/lib/exitnode)"
 ejecutar systemctl daemon-reload
 ok "Servicios del proyecto retirados"
 
-ejecutar rm -f "$(r /etc/sysctl.d/99-exitnode.conf)" "$(r /etc/apt/apt.conf.d/52exitnode-tailscale)" \
-               "$(r /etc/ssh/sshd_config.d/10-exitnode.conf)"
+ejecutar rm -f "$(r /etc/sysctl.d/99-exitnode.conf)" "$(r /etc/apt/apt.conf.d/52exitnode-tailscale)"
 # Recarga la configuración del sistema en lugar de forzar valores: si otra cosa necesita el reenvío, lo conserva.
 ejecutar sysctl -q --system
 ok "Reenvío de paquetes devuelto a la configuración del sistema"
-ejecutar systemctl reload ssh 2>/dev/null || true
+
+# Quitar esto puede volver a permitir contraseñas en SSH: solo si lo pides.
+if [[ -f "$(r /etc/ssh/sshd_config.d/10-exitnode.conf)" ]]; then
+    if confirmar "¿Quitar también el SSH solo con clave? (puede volver a aceptar contraseñas)" n; then
+        ejecutar rm -f "$(r /etc/ssh/sshd_config.d/10-exitnode.conf)"
+        ejecutar systemctl reload ssh 2>/dev/null || true
+        aviso "SSH vuelve a la configuración del sistema, que puede aceptar contraseñas."
+    else
+        info "Conservo el SSH solo con clave (/etc/ssh/sshd_config.d/10-exitnode.conf)."
+    fi
+fi
 
 if command -v ufw >/dev/null 2>&1 && confirmar "¿Desactivar el cortafuegos (ufw)?" n; then
     ejecutar ufw --force disable

@@ -60,14 +60,14 @@ if [[ "$BLOQUEADOR" == "adguard" || "$BLOQUEADOR" == "pihole" ]]; then
     titulo "Eficacia"
     bloq=0
     for d in "${ANUNCIOS[@]}"; do
-        r="$(dig +short +time=2 +tries=1 @127.0.0.1 "$d" A | head -1)"
-        if [[ -z "$r" || "$r" == "0.0.0.0" ]]; then bloq=$((bloq + 1)); else aviso "No bloqueado: $d"; fi
+        ip="$(resolver_local "$d")"
+        if [[ -z "$ip" || "$ip" == "0.0.0.0" ]]; then bloq=$((bloq + 1)); else aviso "No bloqueado: $d"; fi
     done
     info "Anuncios bloqueados: $bloq/${#ANUNCIOS[@]}"
     malos=0
     for d in "${NORMALES[@]}"; do
-        r="$(dig +short +time=2 +tries=1 @127.0.0.1 "$d" A | head -1)"
-        if [[ -z "$r" || "$r" == "0.0.0.0" ]]; then malos=$((malos + 1)); aviso "Bloqueado por error: $d"; fi
+        ip="$(resolver_local "$d")"
+        if [[ -z "$ip" || "$ip" == "0.0.0.0" ]]; then malos=$((malos + 1)); aviso "Bloqueado por error: $d"; fi
     done
     info "Webs normales bloqueadas por error: $malos/${#NORMALES[@]}"
     SVC=adguardhome; [[ "$BLOQUEADOR" == pihole ]] && SVC=pihole-FTL

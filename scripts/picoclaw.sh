@@ -37,8 +37,8 @@ instalar_paquete() {
     titulo "PicoClaw $PICOCLAW_VERSION"
     [[ "$(arquitectura)" == "arm64" ]] || morir "El paquete de PicoClaw que se instala es para ARM64."
     local tmp
-    tmp="$(mktemp -d)"
-    trap 'rm -rf "$tmp"' RETURN
+    crear_dir_tmp
+    tmp="$DIR_TMP"
     descargar_verificado \
         "https://github.com/sipeed/picoclaw/releases/download/${PICOCLAW_VERSION}/picoclaw_aarch64.deb" \
         "$tmp/picoclaw.deb" "$PICOCLAW_SHA256_ARM64_DEB"

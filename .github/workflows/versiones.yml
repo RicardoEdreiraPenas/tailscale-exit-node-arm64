@@ -1,0 +1,21 @@
+name: Versiones fijadas
+
+# Dependabot no lee versiones.conf. Esta tarea falla si hay una versión nueva,
+# y GitHub avisa por correo.
+on:
+  schedule:
+    - cron: "23 7 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  versiones:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: bash scripts/comprobar_versiones.sh

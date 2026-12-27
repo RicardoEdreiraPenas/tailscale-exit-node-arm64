@@ -1,5 +1,35 @@
 # Cambios
 
+## 2.1.0 (diciembre de 2026): fallos de instalación y avisos
+
+Para aplicarlo en una placa ya instalada: `git pull && sudo bash scripts/install.sh`.
+Conserva el bloqueador que tengas, pero vuelve a crear las reglas del cortafuegos.
+
+### Correcciones
+- Pi-hole recién instalado no bloqueaba nada: quedaba sin ninguna lista. Ahora se añade la de
+  StevenBlack si no hay ninguna, también al repetir la instalación.
+- La vuelta atrás del cortafuegos a los 10 minutos no llegaba a programarse nunca, y tampoco se abría
+  SSH al equipo de la instalación: `sudo` borra `SSH_CONNECTION`. Ahora se busca en la sesión de origen.
+- Si el DNS no respondía al instalar AdGuard, el script se cortaba antes de mostrar la contraseña y
+  no instalaba las alertas.
+- Reinstalar sin opciones con un bloqueador ya puesto lo apuntaba como "ninguno": perdía la regla del
+  DNS, las alertas y las actualizaciones. Ahora se conserva.
+- Repetir la instalación de Pi-hole ya no cambia la contraseña del panel.
+- `picoclaw.sh instalar` acababa siempre en error (`tmp: unbound variable`).
+- La hora de un corte de internet ya no se pierde si el aviso falla.
+
+### Seguridad
+- AdGuard Home v1.0.3 y Pi-hole v6.7, con sus parches de seguridad. Una tarea semanal de GitHub
+  Actions avisa cuando hay versiones nuevas de lo fijado en `versiones.conf`.
+- Se comprueban todas las claves del llavero de Tailscale, no solo la primera.
+- `uninstall.sh` ya no quita el SSH solo con clave sin preguntar.
+- `endurecer_ssh.sh` se deshace solo a los 10 minutos si no confirmas que puedes entrar.
+- Las actualizaciones automáticas incluyen el kernel y el firmware de Raspberry Pi.
+
+### Nuevo
+- Alertas al volver de un apagón y cuando hay un reinicio pendiente; este también sale en `status.sh`.
+- Latido opcional hacia un servicio como healthchecks.io, que avisa mientras la placa está apagada.
+
 ## 2.0.0 (octubre de 2026): revisión de seguridad
 
 ### Seguridad
